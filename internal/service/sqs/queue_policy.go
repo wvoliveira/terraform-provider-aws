@@ -6,6 +6,11 @@
 package sqs
 
 import (
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"sort"
+
 	"github.com/aws/aws-sdk-go-v2/service/sqs/types"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-provider-aws/internal/sdkv2"
@@ -40,10 +45,47 @@ func resourceQueuePolicy() *schema.Resource {
 		Schema: map[string]*schema.Schema{
 			names.AttrPolicy: sdkv2.IAMPolicyDocumentSchemaRequired(),
 			"queue_url": {
-				Type:     schema.TypeString,
-				Required: true,
-				ForceNew: true,
+				Type:                  schema.TypeString,
+				Required:              true,
+				ForceNew:              true,
+				DiffSuppressOnRefresh: true,
+				DiffSuppressFunc:      verifyPolicyDiffSuppress,
 			},
 		},
+	}
+}
+
+func verifyPolicyDiffSuppress(k, old, new string, d *schema.ResourceData) bool {
+	var objOld, objNew any
+
+	if err := json.Unmarshal([]byte(old), &objOld); err != nil {
+		return false
+	}
+	if err := json.Unmarshal([]byte(new), &objNew); err != nil {
+		return false
+	}
+
+	// Normaliza ambos os objetos para garantir que listas internas estejam ordenadas
+	normalize(objOld)
+	normalize(objNew)
+
+	return reflect.DeepEqual(objOld, objNew)
+}
+
+// Função auxiliar para ordenar listas recursivamente
+func normalize(i any) {
+	switch v := i.(type) {
+	case map[string]any:
+		for _, val := range v {
+			normalize(val)
+		}
+	case []any:
+		for _, val := range v {
+			normalize(val)
+		}
+		// Ordena a lista se os elementos forem comparáveis (ex: strings)
+		sort.Slice(v, func(i, j int) bool {
+			return fmt.Sprintf("%v", v[i]) < fmt.Sprintf("%v", v[j])
+		})
 	}
 }
